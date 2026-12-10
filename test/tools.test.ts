@@ -46,6 +46,23 @@ describe('tools', () => {
     ).rejects.toThrow(/no terminal session/)
   })
 
+  it('rejects a malformed match before writing the command', async () => {
+    const open = await tools.get('terminal_open')!.execute({ name: 'match-test', shell: '/bin/bash' })
+    const id = /\[session: (\d+)\]/.exec(open.text)?.[1] as string
+    const session = registry.require(id)
+    try {
+      const before = session.agentAt
+      await expect(
+        tools.get('terminal_send')!.execute({ sessionId: id, text: 'echo should-not-run', match: 'should-not-run' }),
+      ).rejects.toThrow(/match must be an array/)
+      expect(session.agentAt).toBe(before)
+      const snapshot = await tools.get('terminal_snapshot')!.execute({ sessionId: id })
+      expect(snapshot.text).not.toContain('should-not-run')
+    } finally {
+      await registry.close(id)
+    }
+  })
+
   it('honours the access level the person set', async () => {
     const open = await tools.get('terminal_open')!.execute({ name: 'access-test', shell: '/bin/bash' })
     const id = /\[session: (\d+)\]/.exec(open.text)?.[1] as string

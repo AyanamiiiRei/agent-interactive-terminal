@@ -108,6 +108,9 @@ export function createTerminalTools(registry, options = {}) {
             },
             async execute(input) {
                 const session = registry.require(requiredString(input, 'sessionId'));
+                // Validate the settle conditions before writing, so a malformed match
+                // does not leave a command running with no wait behind it.
+                const spec = waitSpec(input);
                 const writeOptions = {
                     submit: optionalBoolean(input, 'submit') ?? true,
                 };
@@ -120,7 +123,7 @@ export function createTerminalTools(registry, options = {}) {
                     const meta = `[queued: ${writeOutcome.pendingId ?? '?'}] [pending: ${writeOutcome.pendingCount ?? 1}] control is held by the user; the command will run after handback. The user can cancel it.\n${snapshot.status}`;
                     return render(snapshot.view, meta, snapshot.revision);
                 }
-                const result = await session.wait(waitSpec(input));
+                const result = await session.wait(spec);
                 const meta = `[wait: ${result.outcome}] [phase: ${result.phase}]${exitMeta(session, result)} [elapsed: ${result.elapsedMs}ms]\n${result.status}${waitHint(session, result)}`;
                 return render(forceView(session, result.view, input, 'auto'), meta, result.revision);
             },
@@ -280,8 +283,14 @@ export function toolIndex(tools) {
 function waitSpec(input) {
     const spec = {};
     const match = input.match;
-    if (Array.isArray(match) && match.every((item) => typeof item === 'string')) {
-        spec.match = match;
+    if (match !== undefined && match !== null) {
+        // A string here used to be ignored, which silently turned a pattern watch
+        // into an implicit settle. Reject it so the caller can retry correctly.
+        if (!Array.isArray(match) || !match.every((item) => typeof item === 'string')) {
+            throw new Error('match must be an array of literal strings');
+        }
+        if (match.length > 0)
+            spec.match = match;
     }
     const quiet = optionalInteger(input, 'quietMs');
     if (quiet !== undefined)
