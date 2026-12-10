@@ -114,13 +114,13 @@ await session.close()
 | Tool | What it does |
 | --- | --- |
 | `terminal_open` | Open a session, returning id, status line, and initial screen |
-| `terminal_send` | Write text (Enter by default) and wait for a settlement: prompt, input wait, match, 800 ms of silence, or timeout |
+| `terminal_send` | Write text (Enter by default) and wait for a settlement: prompt, input wait, match, 800 ms of silence, or timeout; a settled result carries the shell's exit status |
 | `terminal_wait` | Wait without writing; without `match`/`quietMs`, a silent foreground program settles as `quiet` after 800 ms |
 | `terminal_snapshot` | Read the screen or output tail, with optional row deltas |
 | `terminal_key` | Press a named key such as `ctrl-c`, `enter`, or `page-down`, or type one printable character such as `q` |
 | `terminal_resize` | Resize the terminal |
 | `terminal_close` | Close the session and its process tree |
-| `terminal_list` | List sessions, phases, sizes, and directories |
+| `terminal_list` | List sessions, phases, sizes, directories, alt-screen state, and names |
 
 ## Repository layout
 

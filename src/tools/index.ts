@@ -159,7 +159,7 @@ export function createTerminalTools(
           return render(snapshot.view, meta, snapshot.revision)
         }
         const result = await session.wait(waitSpec(input))
-        const meta = `[wait: ${result.outcome}] [phase: ${result.phase}] [elapsed: ${result.elapsedMs}ms]\n${result.status}${waitHint(session, result)}`
+        const meta = `[wait: ${result.outcome}] [phase: ${result.phase}]${exitMeta(session, result)} [elapsed: ${result.elapsedMs}ms]\n${result.status}${waitHint(session, result)}`
         return render(forceView(session, result.view, input, 'auto'), meta, result.revision)
       },
     },
@@ -187,7 +187,7 @@ export function createTerminalTools(
         const session = registry.require(requiredString(input, 'sessionId'))
         session.markPeek()
         const result = await session.wait(waitSpec(input))
-        const meta = `[wait: ${result.outcome}] [phase: ${result.phase}] [elapsed: ${result.elapsedMs}ms]\n${result.status}${waitHint(session, result)}`
+        const meta = `[wait: ${result.outcome}] [phase: ${result.phase}]${exitMeta(session, result)} [elapsed: ${result.elapsedMs}ms]\n${result.status}${waitHint(session, result)}`
         return render(forceView(session, result.view, input, 'auto'), meta, result.revision)
       },
     },
@@ -293,7 +293,7 @@ export function createTerminalTools(
     },
     {
       name: 'terminal_list',
-      description: 'List open sessions with their phase, size, directory, and name. Sessions the person sealed appear without any of those details.',
+      description: 'List open sessions with their phase, size, directory, alternate-screen flag, and name. Sessions the person sealed appear without any of those details.',
       parameters: { type: 'object', properties: {} },
       async execute() {
         const sessions = registry.list()
@@ -302,7 +302,8 @@ export function createTerminalTools(
           if (session.agentAccess === 'sealed') return `${session.id} sealed (hidden by the user)`
           const name = session.name ? ` (${session.name})` : ''
           const size = session.size
-          return `${session.id}${name} ${session.phase} ${size.cols}x${size.rows}`
+          const alt = session.alt ? ' alt' : ''
+          return `${session.id}${name} ${session.phase} ${size.cols}x${size.rows}${alt} ${session.cwd}`
         })
         return { text: bound(lines.join('\n'), maxBytes) }
       },
@@ -338,6 +339,18 @@ function waitSpec(input: Record<string, unknown>): {
  * same command, or to wait again until the timeout, instead of pressing a key
  * or watching with `terminal_wait`.
  */
+/**
+ * Report the shell's exit status for the submitted command. Only a settled,
+ * idle session has a status, and only a status newer than the agent's last
+ * write belongs to work the agent asked for.
+ */
+function exitMeta(session: TerminalSession, result: WaitResult): string {
+  if (result.outcome !== 'settled' || result.phase !== 'idle') return ''
+  const code = session.commandExit
+  if (code === null || session.agentAt === 0 || session.commandExitAt < session.agentAt) return ''
+  return ` [exit: ${code}]`
+}
+
 function waitHint(session: TerminalSession, result: WaitResult): string {
   const stopped = result.outcome === 'quiet' || result.outcome === 'timeout'
   const holdsTerminal = result.phase === 'running' || result.phase === 'waiting_input'

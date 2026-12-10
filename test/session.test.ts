@@ -146,6 +146,19 @@ describe('TerminalSession', () => {
     expect(stopped.phase).toBe('idle')
   })
 
+  it('gives a repeated quiet wait its own silence window', async () => {
+    const session = await open()
+    await session.write('sleep 3')
+    const first = await session.wait({ timeoutMs: 4000 })
+    expect(first.outcome).toBe('quiet')
+    const repeatedAt = Date.now()
+    const second = await session.wait({ timeoutMs: 4000 })
+    expect(second.outcome).toBe('quiet')
+    expect(Date.now() - repeatedAt).toBeGreaterThan(500)
+    await session.press('ctrl-c')
+    await session.wait({ timeoutMs: 5000 })
+  })
+
   it('queues an agent command while a person holds the keyboard', async () => {
     const session = await open()
     session.takeOver()

@@ -20,6 +20,12 @@ describe('tools', () => {
       .execute({ sessionId: id as string, text: 'echo tool-hello' })
     expect(send.text).toContain('tool-hello')
     expect(send.text).toContain('[wait: settled]')
+    expect(send.text).toContain('[exit: 0]')
+
+    const failed = await tools
+      .get('terminal_send')!
+      .execute({ sessionId: id as string, text: 'false' })
+    expect(failed.text).toContain('[exit: 1]')
 
     const snapshot = await tools
       .get('terminal_snapshot')!
@@ -28,6 +34,7 @@ describe('tools', () => {
 
     const list = await tools.get('terminal_list')!.execute({})
     expect(list.text).toContain(id as string)
+    expect(list.text).toContain(process.cwd())
 
     const closed = await tools.get('terminal_close')!.execute({ sessionId: id as string })
     expect(closed.text).toContain('[closed')

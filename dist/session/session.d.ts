@@ -62,6 +62,9 @@ export declare class TerminalSession {
     private canceledPendingValue;
     private lastExitCode;
     private lastExitSignal;
+    /** Exit status reported by the shell for the last command, with its time. */
+    private commandExitValue;
+    private commandExitAtValue;
     private pollTimer;
     private notifyScheduled;
     private closed;
@@ -104,6 +107,13 @@ export declare class TerminalSession {
     get exitCode(): number | null;
     /** The signal that ended the shell, when it was signalled. */
     get exitSignal(): number | null;
+    /**
+     * Exit status the shell reported for the last command, or null when the
+     * shell has not reported one since the last submitted command.
+     */
+    get commandExit(): number | null;
+    /** When {@link commandExit} was reported, in epoch milliseconds. */
+    get commandExitAt(): number;
     /** Whether a client asked for the close rather than the shell exiting. */
     get closedByOwner(): boolean;
     /** The last command the agent submitted, for display in the panel chrome. */

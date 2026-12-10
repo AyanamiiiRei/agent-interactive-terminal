@@ -114,13 +114,13 @@ await session.close()
 | 工具 | 作用 |
 | --- | --- |
 | `terminal_open` | 打开会话，返回 id、状态行和初始屏幕 |
-| `terminal_send` | 写入文本（默认回车提交），并等待结算：提示符、输入等待、匹配、800 毫秒静默或超时 |
+| `terminal_send` | 写入文本（默认回车提交），并等待结算：提示符、输入等待、匹配、800 毫秒静默或超时；结算时带上 shell 报告的退出码 |
 | `terminal_wait` | 只等待，不写入；不带 `match`/`quietMs` 时，前台程序静默 800 毫秒后返回 `quiet` |
 | `terminal_snapshot` | 读取屏幕或输出尾部，可按版本号取增量 |
 | `terminal_key` | 按下具名按键（如 `ctrl-c`、`enter`、`page-down`），或输入单个可打印字符（如 `q`） |
 | `terminal_resize` | 调整终端尺寸 |
 | `terminal_close` | 关闭会话并清理进程树 |
-| `terminal_list` | 列出会话、相位、尺寸和目录 |
+| `terminal_list` | 列出会话、相位、尺寸、目录、alt 状态和名字 |
 
 ## 仓库结构
 

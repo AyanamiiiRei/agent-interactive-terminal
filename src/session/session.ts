@@ -147,6 +147,9 @@ export class TerminalSession {
   private canceledPendingValue: QueuedCommand | null = null
   private lastExitCode: number | null = null
   private lastExitSignal: number | null = null
+  /** Exit status reported by the shell for the last command, with its time. */
+  private commandExitValue: number | null = null
+  private commandExitAtValue = 0
   private pollTimer: NodeJS.Timeout | undefined
   private notifyScheduled = false
   private closed = false
@@ -296,6 +299,19 @@ export class TerminalSession {
   /** The signal that ended the shell, when it was signalled. */
   get exitSignal(): number | null {
     return this.lastExitSignal
+  }
+
+  /**
+   * Exit status the shell reported for the last command, or null when the
+   * shell has not reported one since the last submitted command.
+   */
+  get commandExit(): number | null {
+    return this.commandExitValue
+  }
+
+  /** When {@link commandExit} was reported, in epoch milliseconds. */
+  get commandExitAt(): number {
+    return this.commandExitAtValue
   }
 
   /** Whether a client asked for the close rather than the shell exiting. */
@@ -494,6 +510,10 @@ export class TerminalSession {
       payload += '\r'
       this.awaitingCommand = true
       this.promptReady = false
+      // A new command starts here; the previous status must not be reported
+      // as this command's exit code.
+      this.commandExitValue = null
+      this.commandExitAtValue = 0
     }
 
     const secret = origin === 'human' && this.leaseState.suspended
@@ -595,6 +615,10 @@ export class TerminalSession {
     }
     const bytes = KEY_BYTES[key as NamedKey]
     if (bytes !== undefined) {
+      if (key === 'enter') {
+        this.commandExitValue = null
+        this.commandExitAtValue = 0
+      }
       this.pty.write(bytes.repeat(repeat))
       this.noteKeyInput()
       return
@@ -660,9 +684,15 @@ export class TerminalSession {
       }
       // The fallback is re-evaluated on each check because the wait usually
       // starts while the shell is still idle, before the command has forked.
+      // It also measures from the call itself, so a wait issued right after a
+      // quiet settlement does not return the same verdict at once.
       const quietMs =
         spec.quietMs ?? (implicit && this.phaseValue === 'running' ? DEFAULT_QUIET_MS : undefined)
-      if (quietMs !== undefined && Date.now() - this.lastOutputAt >= quietMs) {
+      if (
+        quietMs !== undefined &&
+        Date.now() - this.lastOutputAt >= quietMs &&
+        (spec.quietMs !== undefined || Date.now() - started >= quietMs)
+      ) {
         return 'quiet'
       }
       if (Date.now() >= deadline) return 'timeout'
@@ -834,6 +864,8 @@ export class TerminalSession {
     } else if (kind === 'D') {
       const code = Number.parseInt(data.slice(2), 10)
       this.lastExitCode = Number.isNaN(code) ? null : code
+      this.commandExitValue = Number.isNaN(code) ? null : code
+      this.commandExitAtValue = Date.now()
       this.promptReady = false
     }
     this.refreshPhase()
