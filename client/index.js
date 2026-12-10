@@ -723,15 +723,109 @@ window.__ModuleLoader__.load({
               id: 'agent-terminal-open',
               order: 30,
               locale: NS,
-              inject: function () {
+              inject: function (sessionId) {
                 return {
                   t: t,
                   openTerminal: openPanel,
+                  sidebar: ctx.sidebarRight,
+                  sessionId: sessionId,
                 }
               },
             },
             function OpenTerminalButton(props) {
-              var label = (props.t || t)('open')
+              var translate = props.t || t
+              var label = translate('open')
+              var sessionId = props.sessionId
+              var openTerminal = props.openTerminal
+              var sidebar = props.sidebar
+
+              // The terminal page is only mounted while its sidebar tab is
+              // visible, so a hidden sidebar cannot notice that the agent
+              // started a terminal or that a prompt needs the person. Poll the
+              // same bridge the page uses, and open the official sidebar page
+              // when something new happens. DSH 0.2.2 has no core notification
+              // service, so opening the page (which expands the column and
+              // makes an already visible pane glow) is the attention signal.
+              React.useEffect(function () {
+                if (!sessionId) return undefined
+                var api = apiFor(sessionId)
+                var known = null
+                var lastAgentAt = {}
+                var lastSuspended = {}
+                var lastOpenAt = 0
+                var stopped = false
+                var inFlight = false
+
+                function expanded() {
+                  try {
+                    return sidebar && typeof sidebar.isExpanded === 'function' ? sidebar.isExpanded() : false
+                  } catch (_) {
+                    return false
+                  }
+                }
+
+                function openFor(attention) {
+                  var now = Date.now()
+                  if (stopped || now - lastOpenAt < 3000) return
+                  // Ordinary agent activity only reveals a hidden column; a
+                  // credential prompt also focuses the terminal when the
+                  // sidebar is already open on another tab.
+                  if (!attention && expanded()) return
+                  lastOpenAt = now
+                  openTerminal()
+                }
+
+                async function tick() {
+                  if (stopped || inFlight) return
+                  inFlight = true
+                  try {
+                    var payload = await api.state()
+                    if (stopped) return
+                    var sessions = payload && Array.isArray(payload.sessions) ? payload.sessions : []
+                    if (known === null) {
+                      // Seed from the first snapshot: a page refresh must not
+                      // pop the sidebar open for terminals that already exist.
+                      known = {}
+                      for (var i = 0; i < sessions.length; i += 1) {
+                        known[sessions[i].id] = true
+                        lastAgentAt[sessions[i].id] = sessions[i].agentAt || 0
+                        lastSuspended[sessions[i].id] = sessions[i].suspended === true
+                      }
+                      return
+                    }
+                    var activity = false
+                    var attention = false
+                    for (var j = 0; j < sessions.length; j += 1) {
+                      var item = sessions[j]
+                      if (!known[item.id]) {
+                        known[item.id] = true
+                        activity = true
+                      }
+                      var previousAt = lastAgentAt[item.id] || 0
+                      if ((item.agentAt || 0) > previousAt) activity = true
+                      lastAgentAt[item.id] = item.agentAt || 0
+                      var wasSuspended = lastSuspended[item.id] === true
+                      if (item.suspended === true && !wasSuspended) attention = true
+                      lastSuspended[item.id] = item.suspended === true
+                    }
+                    if (attention) openFor(true)
+                    else if (activity) openFor(false)
+                  } catch (_) {
+                    // The bridge is not available for this session yet; the
+                    // page itself retries when the person opens it.
+                  } finally {
+                    inFlight = false
+                  }
+                }
+
+                tick()
+                var timer = window.setInterval(tick, 1500)
+                return function () {
+                  stopped = true
+                  window.clearInterval(timer)
+                }
+              }, [sessionId])
+
               return React.createElement(
                 'button',
                 {
@@ -742,7 +836,7 @@ window.__ModuleLoader__.load({
                   onClick: function (event) {
                     event.preventDefault()
                     event.stopPropagation()
-                    props.openTerminal()
+                    openTerminal()
                   },
                 },
                 React.createElement(TerminalGlyph, {}),

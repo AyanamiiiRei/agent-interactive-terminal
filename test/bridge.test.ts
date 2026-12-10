@@ -125,17 +125,26 @@ describe('bridge routes', () => {
     mounted.push(target)
     const session = await target.registry.open({ shell: '/bin/bash' })
     const before = (await (await fetch(`${target.base}/state?sessionId=sess-1`)).json()) as {
-      sessions: { agentAt: number; holder: string }[]
+      sessions: { agentAt: number; holder: string; suspended: boolean; access: string }[]
     }
     expect(before.sessions[0]?.agentAt).toBe(0)
     expect(before.sessions[0]?.holder).toBe('agent')
+    expect(before.sessions[0]?.suspended).toBe(false)
+    expect(before.sessions[0]?.access).toBe('collaborate')
     // /send records a human write, so exercise the agent path directly.
     await session.write('echo hello', { submit: false })
     const after = (await (await fetch(`${target.base}/state?sessionId=sess-1`)).json()) as {
-      sessions: { agentAt: number; holder: string }[]
+      sessions: { agentAt: number; holder: string; suspended: boolean; access: string }[]
     }
     expect(after.sessions[0]?.agentAt).toBeGreaterThan(0)
     expect(after.sessions[0]?.holder).toBe('agent')
+
+    session.requireHuman()
+    const prompt = (await (await fetch(`${target.base}/state?sessionId=sess-1`)).json()) as {
+      sessions: { suspended: boolean; holder: string }[]
+    }
+    expect(prompt.sessions[0]?.suspended).toBe(true)
+    expect(prompt.sessions[0]?.holder).toBe('human')
   })
 
   it('writes into the same screen the agent reads', async () => {

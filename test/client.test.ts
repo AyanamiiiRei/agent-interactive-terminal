@@ -28,6 +28,10 @@ interface Harness {
   fetch: ReturnType<typeof vi.fn>
   storage: Map<string, string>
   openTabs: Record<string, unknown>[]
+  effects: (() => unknown)[]
+  intervals: (() => void)[]
+  isExpanded(): boolean
+  setExpanded(value: boolean): void
   apply(): void
 }
 
@@ -47,6 +51,9 @@ function loadClient(): Harness {
     json: async () => ({ sessions: [] }),
   }))
   const storage = new Map<string, string>()
+  const effects: (() => unknown)[] = []
+  const intervals: (() => void)[] = []
+  let expanded = false
   const sandbox: Record<string, unknown> = {
     console,
     fetch: (...args: unknown[]) => fetchMock(...args),
@@ -54,6 +61,11 @@ function loadClient(): Harness {
   const loaded: { module?: { factory(require: (id: string) => unknown): Record<string, unknown> } } = {}
   sandbox['window'] = {
     location: { protocol: 'http:', host: '127.0.0.1:3080' },
+    setInterval: (fn: () => void) => {
+      intervals.push(fn)
+      return intervals.length
+    },
+    clearInterval: () => undefined,
     localStorage: {
       getItem: (key: string) => (storage.has(key) ? storage.get(key) : null),
       setItem: (key: string, value: string) => storage.set(key, value),
@@ -80,7 +92,9 @@ function loadClient(): Harness {
     lazy: (factory: () => unknown) => ({ lazy: factory }),
     Suspense: 'suspense',
     useState: (value: unknown) => [value, () => undefined],
-    useEffect: () => undefined,
+    useEffect: (effect: () => unknown) => {
+      effects.push(effect)
+    },
     useRef: (value: unknown) => ({ current: value }),
     useCallback: (fn: unknown) => fn,
     useMemo: (factory: () => unknown) => factory(),
@@ -120,6 +134,7 @@ function loadClient(): Harness {
     },
     sidebarRight: {
       openTabs: { getSnapshot: () => openTabs },
+      isExpanded: () => expanded,
       openTab(kind: string, options?: Record<string, unknown>): void {
         opened.push({ kind, ...(options === undefined ? {} : { options }) })
       },
@@ -149,10 +164,52 @@ function loadClient(): Harness {
     fetch: fetchMock,
     storage,
     openTabs,
+    effects,
+    intervals,
+    isExpanded: () => expanded,
+    setExpanded(value: boolean) {
+      expanded = value
+    },
     apply(): void {
       ;(exports as { apply(ctx: unknown): void }).apply(ctx)
     },
   }
+}
+
+/** Let a pending bridge response and its continuation settle. */
+function flush(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+/** Render the header entry so its effect registers, then run that effect. */
+async function startHeader(client: Harness): Promise<{ tick(): Promise<void>; stop(): void }> {
+  const header = client.slots.find((slot) => slot.name === 'conversation.session.header.utilities')
+  const component = header?.component as ((props: Record<string, unknown>) => unknown) | undefined
+  const props = header?.inject?.('session-1') as Record<string, unknown> | undefined
+  if (component === undefined || props === undefined) throw new Error('header entry is missing')
+  component(props)
+  const cleanups = client.effects.splice(0).map((effect) => effect())
+  await flush()
+  return {
+    async tick() {
+      for (const interval of client.intervals) interval()
+      await flush()
+    },
+    stop() {
+      for (const cleanup of cleanups) {
+        if (typeof cleanup === 'function') cleanup()
+      }
+    },
+  }
+}
+
+/** One bridge `/state` response. */
+function stateResponse(sessions: Record<string, unknown>[]): {
+  ok: boolean
+  status: number
+  json(): Promise<unknown>
+} {
+  return { ok: true, status: 200, json: async () => ({ sessions }) }
 }
 
 describe('browser half', () => {
@@ -207,6 +264,81 @@ describe('browser half', () => {
     expect(client.opened).toEqual([{ kind: 'agent-terminal' }])
     // The page polls for sessions itself, so opening it does not fetch first.
     expect(client.fetch).not.toHaveBeenCalled()
+  })
+
+
+  it('does not open the sidebar for terminals that already existed at page load', async () => {
+    const client = loadClient()
+    client.apply()
+    client.setExpanded(false)
+    client.fetch.mockImplementation(async () =>
+      stateResponse([{ id: '1', agentAt: 0, suspended: false }]),
+    )
+    const run = await startHeader(client)
+    expect(client.opened).toHaveLength(0)
+    run.stop()
+  })
+
+  it('opens the hidden sidebar when the agent starts a new terminal', async () => {
+    const client = loadClient()
+    client.apply()
+    client.setExpanded(false)
+    const run = await startHeader(client)
+    client.fetch.mockImplementation(async () =>
+      stateResponse([{ id: '1', agentAt: 0, suspended: false }]),
+    )
+    await run.tick()
+    expect(client.opened).toEqual([{ kind: 'agent-terminal' }])
+    run.stop()
+  })
+
+  it('opens the hidden sidebar when the agent writes into a terminal', async () => {
+    const client = loadClient()
+    client.apply()
+    client.setExpanded(false)
+    client.fetch.mockImplementation(async () =>
+      stateResponse([{ id: '1', agentAt: 0, suspended: false }]),
+    )
+    const run = await startHeader(client)
+    expect(client.opened).toHaveLength(0)
+    client.fetch.mockImplementation(async () =>
+      stateResponse([{ id: '1', agentAt: 120, suspended: false }]),
+    )
+    await run.tick()
+    expect(client.opened).toEqual([{ kind: 'agent-terminal' }])
+    run.stop()
+  })
+
+  it('leaves an open sidebar alone for ordinary agent activity', async () => {
+    const client = loadClient()
+    client.apply()
+    client.setExpanded(true)
+    client.fetch.mockImplementation(async () =>
+      stateResponse([{ id: '1', agentAt: 0, suspended: false }]),
+    )
+    const run = await startHeader(client)
+    client.fetch.mockImplementation(async () =>
+      stateResponse([{ id: '1', agentAt: 240, suspended: false }]),
+    )
+    await run.tick()
+    expect(client.opened).toHaveLength(0)
+    run.stop()
+  })
+
+  it('reveals the terminal for a credential prompt even when the sidebar is open', async () => {
+    const client = loadClient()
+    client.apply()
+    client.setExpanded(true)
+    client.fetch.mockImplementation(async () =>
+      stateResponse([{ id: '1', agentAt: 40, suspended: false }]),
+    )
+    const run = await startHeader(client)
+    client.fetch.mockImplementation(async () =>
+      stateResponse([{ id: '1', agentAt: 40, suspended: true }]),
+    )
+    await run.tick()
+    expect(client.opened).toEqual([{ kind: 'agent-terminal' }])
+    run.stop()
   })
 
   it('renders the panel host for the DSH session that opened the page', () => {

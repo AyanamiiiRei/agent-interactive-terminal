@@ -152,6 +152,10 @@ function summaryOf(session) {
         // switch while the person is holding the lease themselves.
         agentAt: session.agentAt,
         holder: session.lease.holder,
+        // A suspended lease is a credential prompt: the page needs the person,
+        // and the client uses this to open the terminal even when it is hidden.
+        suspended: session.lease.suspended,
+        access: session.agentAccess,
     };
 }
 /**
