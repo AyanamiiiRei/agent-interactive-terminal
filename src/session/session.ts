@@ -941,12 +941,13 @@ export class TerminalSession {
 
   private buildView(
     mode: 'auto' | 'screen' | 'output',
-    options: { sinceRevision?: number } = {},
+    options: { sinceRevision?: number; maxRows?: number } = {},
   ): TerminalView {
     const effective = mode === 'auto' ? (this.screen.alt ? 'screen' : 'output') : mode
     if (effective === 'screen') {
       const all = this.screen.lines()
-      const bounded = all.length > MAX_SCREEN_ROWS ? all.slice(-MAX_SCREEN_ROWS) : all
+      const limit = rowLimit(options.maxRows, MAX_SCREEN_ROWS)
+      const bounded = all.length > limit ? all.slice(-limit) : all
       const offset = leadingBlankCount(bounded)
       const lines = trimBlankEdges(bounded)
       let changedRows: readonly number[] | undefined
@@ -966,7 +967,7 @@ export class TerminalSession {
         truncated: lines.length < all.length,
       }
     }
-    const lines = this.screen.tail(MAX_OUTPUT_ROWS)
+    const lines = this.screen.tail(rowLimit(options.maxRows, MAX_OUTPUT_ROWS))
     return { mode: 'output', text: lines.join('\n'), truncated: false }
   }
 
@@ -1067,6 +1068,12 @@ function trimBlankEdges(lines: readonly string[]): string[] {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max)
+}
+
+/** Resolve a requested projection row count against its default and hard cap. */
+function rowLimit(requested: number | undefined, fallback: number): number {
+  if (requested === undefined || !Number.isInteger(requested) || requested < 1) return fallback
+  return Math.min(requested, MAX_OUTPUT_ROWS)
 }
 
 function delay(ms: number): Promise<void> {

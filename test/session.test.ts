@@ -146,6 +146,16 @@ describe('TerminalSession', () => {
     expect(stopped.phase).toBe('idle')
   })
 
+  it('honours maxRows in a snapshot projection', async () => {
+    const session = await open()
+    await session.write('seq 1 50')
+    await session.wait({ timeoutMs: 8000 })
+    const output = session.snapshot({ mode: 'output', maxRows: 3 })
+    expect(output.view.text.split('\n')).toHaveLength(3)
+    const screen = session.snapshot({ mode: 'screen', maxRows: 5 })
+    expect(screen.view.text.split('\n').length).toBeLessThanOrEqual(5)
+  })
+
   it('gives a repeated quiet wait its own silence window', async () => {
     const session = await open()
     await session.write('sleep 3')

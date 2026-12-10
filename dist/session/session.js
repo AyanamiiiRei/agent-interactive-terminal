@@ -842,7 +842,8 @@ export class TerminalSession {
         const effective = mode === 'auto' ? (this.screen.alt ? 'screen' : 'output') : mode;
         if (effective === 'screen') {
             const all = this.screen.lines();
-            const bounded = all.length > MAX_SCREEN_ROWS ? all.slice(-MAX_SCREEN_ROWS) : all;
+            const limit = rowLimit(options.maxRows, MAX_SCREEN_ROWS);
+            const bounded = all.length > limit ? all.slice(-limit) : all;
             const offset = leadingBlankCount(bounded);
             const lines = trimBlankEdges(bounded);
             let changedRows;
@@ -862,7 +863,7 @@ export class TerminalSession {
                 truncated: lines.length < all.length,
             };
         }
-        const lines = this.screen.tail(MAX_OUTPUT_ROWS);
+        const lines = this.screen.tail(rowLimit(options.maxRows, MAX_OUTPUT_ROWS));
         return { mode: 'output', text: lines.join('\n'), truncated: false };
     }
     notify() {
@@ -958,6 +959,12 @@ function trimBlankEdges(lines) {
 }
 function clamp(value, min, max) {
     return Math.min(Math.max(value, min), max);
+}
+/** Resolve a requested projection row count against its default and hard cap. */
+function rowLimit(requested, fallback) {
+    if (requested === undefined || !Number.isInteger(requested) || requested < 1)
+        return fallback;
+    return Math.min(requested, MAX_OUTPUT_ROWS);
 }
 function delay(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
