@@ -100,6 +100,41 @@ describe('TerminalSession', () => {
     expect(session.phase).toBe('idle')
   })
 
+  it('leaves a pager by pressing a printable key', async () => {
+    const session = await open()
+    await session.write('printf "a\\nb\\nc\\n" | less')
+    await session.wait({ match: ['(END)'], timeoutMs: 8000 })
+    await session.press('q')
+    const done = await session.wait({ settleOn: ['idle'], timeoutMs: 8000 })
+    expect(done.phase).toBe('idle')
+    expect(session.alt).toBe(false)
+  })
+
+  it('finds the terminal reader under the foreground group leader', async () => {
+    const session = await open()
+    // The wrapper bash stays the group leader while less, its child, is the
+    // process actually waiting for a key.
+    await session.write("bash -c 'less /etc/services; true'")
+    const result = await session.wait({ timeoutMs: 5000 })
+    expect(result.outcome).toBe('settled')
+    expect(result.phase).toBe('waiting_input')
+    await session.press('q')
+    await session.wait({ settleOn: ['idle'], timeoutMs: 8000 })
+  })
+
+  it('returns quietly when a running command produces no output', async () => {
+    const session = await open()
+    await session.write('sleep 5')
+    const started = Date.now()
+    const result = await session.wait({ timeoutMs: 4000 })
+    expect(result.outcome).toBe('quiet')
+    expect(result.phase).toBe('running')
+    expect(Date.now() - started).toBeLessThan(2500)
+    await session.press('ctrl-c')
+    const stopped = await session.wait({ timeoutMs: 5000 })
+    expect(stopped.phase).toBe('idle')
+  })
+
   it('queues an agent command while a person holds the keyboard', async () => {
     const session = await open()
     session.takeOver()

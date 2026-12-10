@@ -173,6 +173,10 @@ export async function runMcpServer(options: McpServerOptions = {}): Promise<void
         }
         const remaining = Math.max(1000, deadline - Date.now())
         const waited = await session.wait({ timeoutMs: Math.min(remaining, 5000) })
+        // `quiet` only means the foreground program paused; the command the
+        // person just answered may still be finishing, so keep the person's
+        // window open until it settles or the deadline passes.
+        if (waited.outcome === 'quiet') continue
         if (waited.outcome !== 'timeout' && waited.outcome !== 'human_took_over') {
           return waitText(waited)
         }

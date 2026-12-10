@@ -53,6 +53,14 @@ export interface SnapshotResult {
 const DEFAULT_SETTLE: readonly SessionPhase[] = ['idle', 'waiting_input']
 const DEFAULT_TIMEOUT_MS = 30_000
 const MAX_TIMEOUT_MS = 600_000
+/**
+ * Silence fallback for an implicit wait. A command that holds the terminal but
+ * has not printed anything for this long is returned to the caller as `quiet`
+ * with the `running` phase, so a browser-side program that never reaches a
+ * shell prompt cannot hold the agent for the whole timeout. An explicit
+ * `match`, `settleOn`, or `quietMs` keeps the old behaviour.
+ */
+const DEFAULT_QUIET_MS = 800
 const MAX_SCREEN_ROWS = 60
 const MAX_OUTPUT_ROWS = 200
 
@@ -353,6 +361,11 @@ export class TerminalSession {
     return { cols: this.screen.cols, rows: this.screen.rows }
   }
 
+  /** True while a full-screen program owns the alternate screen buffer. */
+  get alt(): boolean {
+    return this.screen.alt
+  }
+
   private async start(): Promise<void> {
     try {
       this.pty = new PtyProcess({
@@ -550,8 +563,8 @@ export class TerminalSession {
     }
   }
 
-  /** Deliver one named key, using a real signal where a person would send one. */
-  async press(key: NamedKey, repeat = 1): Promise<void> {
+  /** Deliver one named key, or one printable character, as a person would. */
+  async press(key: string, repeat = 1): Promise<void> {
     this.assertUsable()
     this.assertAgentMayWrite()
     if (this.leaseState.holder !== 'agent' || this.leaseState.suspended) {
@@ -561,7 +574,7 @@ export class TerminalSession {
       throw new Error('repeat must be an integer between 1 and 50')
     }
     this.lastAgentWriteAtValue = Date.now()
-    const signal = KEY_SIGNALS[key]
+    const signal = KEY_SIGNALS[key as NamedKey]
     if (signal) {
       if (process.platform === 'win32') {
         // Windows has no POSIX process groups. Sending the control character
@@ -580,10 +593,21 @@ export class TerminalSession {
       this.lastOutputAt = Date.now()
       return
     }
-    const bytes = KEY_BYTES[key]
-    if (!bytes) throw new Error(`unknown key: ${key}`)
-    this.pty.write(bytes.repeat(repeat))
-    this.lastOutputAt = Date.now()
+    const bytes = KEY_BYTES[key as NamedKey]
+    if (bytes !== undefined) {
+      this.pty.write(bytes.repeat(repeat))
+      this.lastOutputAt = Date.now()
+      return
+    }
+    // Full-screen programs are driven by ordinary characters: a pager wants
+    // `q`, an installer wants `y`, a TUI wants its own shortcuts. Refusing
+    // them leaves the agent stuck in a program it cannot leave.
+    if ([...key].length === 1 && !/[\x00-\x1f\x7f]/.test(key)) {
+      this.pty.write(key.repeat(repeat))
+      this.lastOutputAt = Date.now()
+      return
+    }
+    throw new Error(`unknown key: ${key}`)
   }
 
   /** Wait for one of several conditions. The first satisfied one settles. */
@@ -594,6 +618,10 @@ export class TerminalSession {
     const settleOn = spec.settleOn ?? DEFAULT_SETTLE
     const started = Date.now()
     const deadline = started + timeoutMs
+    // Only an implicit wait (no explicit settle condition) gets the silence
+    // fallback. An explicit match is a watch that may legitimately stay quiet
+    // for minutes, and an explicit quietMs already says what it wants.
+    const implicit = spec.match === undefined && spec.quietMs === undefined && spec.settleOn === undefined
 
     const evaluate = (): WaitOutcome | undefined => {
       if (this.phaseValue === 'exited') return 'exited'
@@ -617,7 +645,11 @@ export class TerminalSession {
           return 'settled'
         }
       }
-      if (spec.quietMs !== undefined && Date.now() - this.lastOutputAt >= spec.quietMs) {
+      // The fallback is re-evaluated on each check because the wait usually
+      // starts while the shell is still idle, before the command has forked.
+      const quietMs =
+        spec.quietMs ?? (implicit && this.phaseValue === 'running' ? DEFAULT_QUIET_MS : undefined)
+      if (quietMs !== undefined && Date.now() - this.lastOutputAt >= quietMs) {
         return 'quiet'
       }
       if (Date.now() >= deadline) return 'timeout'
@@ -908,7 +940,16 @@ export class TerminalSession {
     }, 0)
   }
 
-  private static readonly SECRET_PROMPT = /(?:password|passphrase|passcode|enter pin)[^a-z0-9]*:?\s*$/i
+  private static readonly SECRET_PROMPT =
+    /(?:password|passphrase|passcode|enter pin|passwort|contraseña|mot de passe|senha)[^a-z0-9]*:?\s*$/i
+
+  /**
+   * Localized credential prompts. A CJK prompt only counts when it ends with a
+   * full-width or ASCII colon, because otherwise a status line such as
+   * "密码已更新" would suspend the agent for no reason.
+   */
+  private static readonly SECRET_PROMPT_LOCALIZED =
+    /(?:密码|口令|パスワード|暗証番号|비밀번호|비밀 번호)\s*[:：]\s*$/
 
   /**
    * A credential prompt at the end of the visible screen suspends the agent.
@@ -922,7 +963,9 @@ export class TerminalSession {
     const lines = this.screen.lines()
     const last = lines[lines.length - 1]?.trim() ?? ''
     if (last.length === 0 || last.length > 120) return
-    if (!TerminalSession.SECRET_PROMPT.test(last)) return
+    if (!TerminalSession.SECRET_PROMPT.test(last) && !TerminalSession.SECRET_PROMPT_LOCALIZED.test(last)) {
+      return
+    }
     this.leaseState = { holder: 'human', since: Date.now(), reason: 'secret-prompt', suspended: true }
     this.notify()
   }

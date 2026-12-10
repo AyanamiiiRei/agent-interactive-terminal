@@ -6,6 +6,8 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 const TERMINAL_READ = /n_tty_read|tty_read|wait_woken|poll_schedule_timeout|do_select|core_sys_select/;
+/** Depth bound for the descendant walk that looks for a terminal reader. */
+const MAX_DESCENDANTS = 32;
 /**
  * Inspect the foreground process group of the terminal owned by `shellPid`.
  *
@@ -28,11 +30,12 @@ export function inspectForeground(shellPid, platform = process.platform) {
     }
     const leader = readStat(pgid);
     if (leader) {
-        return {
-            pgid,
-            inputWaiting: isWaitingOnTerminal(pgid),
-            command: leader.comm,
-        };
+        // The group leader is often a wrapper rather than the program holding the
+        // keyboard: `git` forks `less` and waits for it, and `sudo` forks the
+        // command it runs. Inspect the descendants too before concluding that the
+        // group is working instead of waiting for a key.
+        const waiting = isWaitingOnTerminal(pgid) || descendantPids(pgid).some((pid) => isWaitingOnTerminal(pid));
+        return { pgid, inputWaiting: waiting, command: leader.comm };
     }
     // A pipeline's group id can belong to a process that already exited while
     // another member survives. Look at the members only in that case.
@@ -85,6 +88,43 @@ function isWaitingOnTerminal(pid) {
     // Some kernels report an empty wchan for a blocked read; a single-threaded
     // process in state S whose only open descriptor is the tty still counts.
     return false;
+}
+/**
+ * Enumerate the descendants of one process through the kernel's per-task
+ * `children` file, which is far cheaper than walking the whole process table.
+ * The list is bounded because a status poll must never turn into a long scan.
+ */
+function descendantPids(root) {
+    const out = [];
+    const seen = new Set([root]);
+    const queue = [root];
+    while (queue.length > 0 && out.length < MAX_DESCENDANTS) {
+        const pid = queue.shift();
+        if (pid === undefined)
+            break;
+        let raw;
+        try {
+            raw = readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').trim();
+        }
+        catch {
+            continue;
+        }
+        if (raw.length === 0)
+            continue;
+        for (const token of raw.split(/\s+/)) {
+            if (!/^\d+$/.test(token))
+                continue;
+            const child = Number(token);
+            if (seen.has(child))
+                continue;
+            seen.add(child);
+            out.push(child);
+            queue.push(child);
+            if (out.length >= MAX_DESCENDANTS)
+                break;
+        }
+    }
+    return out;
 }
 function findGroupMember(pgid) {
     let entries;

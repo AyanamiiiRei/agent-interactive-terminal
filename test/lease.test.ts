@@ -61,6 +61,16 @@ describe('control lease', () => {
     expect(session.lease.holder).toBe('agent')
   })
 
+  it('suspends the agent at a localized credential prompt', async () => {
+    const session = await open()
+    await session.write("bash -c 'printf \"请输入密码：\"; read x'")
+    const asked = await session.wait({ timeoutMs: 8000 })
+    expect(asked.outcome).toBe('human_required')
+    expect(asked.view.text).toContain('请输入密码')
+    expect(session.lease.suspended).toBe(true)
+    session.handBack()
+  })
+
   it('resolves a credential prompt when the shell returns to its prompt', async () => {
     const session = await open()
     await session.write('printf "Password:"; true')

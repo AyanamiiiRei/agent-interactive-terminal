@@ -1,4 +1,4 @@
-import type { AuditEntry, NamedKey, OpenOptions, QueuedCommand, SessionPhase, TerminalView, AgentAccess, WaitResult, WaitSpec, WriteOrigin, WriteOutcome } from '../types.js';
+import type { AuditEntry, OpenOptions, QueuedCommand, SessionPhase, TerminalView, AgentAccess, WaitResult, WaitSpec, WriteOrigin, WriteOutcome } from '../types.js';
 /** How a session starts. The id is minted by the registry. */
 export interface SessionInit extends OpenOptions {
     id: string;
@@ -124,6 +124,8 @@ export declare class TerminalSession {
         cols: number;
         rows: number;
     };
+    /** True while a full-screen program owns the alternate screen buffer. */
+    get alt(): boolean;
     private start;
     /** Write text, optionally submitting Enter. A person's turn queues the agent. */
     write(text: string, options?: {
@@ -137,8 +139,8 @@ export declare class TerminalSession {
     private rememberCanceled;
     /** Send commands the agent queued while a person held the keyboard. */
     private drainPending;
-    /** Deliver one named key, using a real signal where a person would send one. */
-    press(key: NamedKey, repeat?: number): Promise<void>;
+    /** Deliver one named key, or one printable character, as a person would. */
+    press(key: string, repeat?: number): Promise<void>;
     /** Wait for one of several conditions. The first satisfied one settles. */
     wait(spec?: WaitSpec, signal?: AbortSignal): Promise<WaitResult>;
     /** Read the current screen without writing anything. */
@@ -172,6 +174,12 @@ export declare class TerminalSession {
     private buildView;
     private notify;
     private static readonly SECRET_PROMPT;
+    /**
+     * Localized credential prompts. A CJK prompt only counts when it ends with a
+     * full-width or ASCII colon, because otherwise a status line such as
+     * "密码已更新" would suspend the agent for no reason.
+     */
+    private static readonly SECRET_PROMPT_LOCALIZED;
     /**
      * A credential prompt at the end of the visible screen suspends the agent.
      * Detection is deliberately narrow: the match must be on the last non-empty

@@ -82,7 +82,7 @@ export function createTerminalTools(registry, options = {}) {
         },
         {
             name: 'terminal_send',
-            description: 'Write text to a terminal session and wait for it to settle. By default Enter is submitted. The call returns when a pattern matches, the program waits for input, the shell is idle, the screen goes quiet, or the timeout expires; check the wait outcome before assuming a command finished. While a person holds the keyboard, the write is queued and the call returns a queued marker immediately; call terminal_wait for the result. When the person has made the session read-only or sealed it, the call fails with READ_ONLY or SEALED instead of queueing.',
+            description: 'Write text to a terminal session and wait for it to settle. By default Enter is submitted. The call returns when a pattern matches, the program waits for input, the shell is idle, a foreground program has produced no output for 800 ms (wait: quiet, and it is still running), or the timeout expires; check the wait outcome before assuming a command finished. Pass match or quietMs to watch for something specific instead of the default settle. While a person holds the keyboard, the write is queued and the call returns a queued marker immediately; call terminal_wait for the result. When the person has made the session read-only or sealed it, the call fails with READ_ONLY or SEALED instead of queueing.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -95,7 +95,7 @@ export function createTerminalTools(registry, options = {}) {
                         description: 'Literal substrings; settling early when any appears on screen.',
                         items: { type: 'string' },
                     },
-                    quietMs: { type: 'integer', description: 'Settle after this many milliseconds without output.', minimum: 50, maximum: 600_000 },
+                    quietMs: { type: 'integer', description: 'Settle after this many milliseconds without output. Defaults to 800 for an implicit wait while a foreground program is running.', minimum: 50, maximum: 600_000 },
                     timeoutMs: { type: 'integer', description: 'Absolute wait bound. Defaults to 30000.', minimum: 100, maximum: 600_000 },
                     view: {
                         type: 'string',
@@ -121,13 +121,13 @@ export function createTerminalTools(registry, options = {}) {
                     return render(snapshot.view, meta, snapshot.revision);
                 }
                 const result = await session.wait(waitSpec(input));
-                const meta = `[wait: ${result.outcome}] [phase: ${result.phase}] [elapsed: ${result.elapsedMs}ms]\n${result.status}`;
+                const meta = `[wait: ${result.outcome}] [phase: ${result.phase}] [elapsed: ${result.elapsedMs}ms]\n${result.status}${waitHint(session, result)}`;
                 return render(forceView(session, result.view, input, 'auto'), meta, result.revision);
             },
         },
         {
             name: 'terminal_wait',
-            description: 'Wait without writing. Use it to observe a long-running command, watch for a log line, or pick up after a human interaction. Returns the same view and status as terminal_send. A session the person has sealed fails with SEALED.',
+            description: 'Wait without writing. Use it to observe a long-running command, watch for a log line, or pick up after a human interaction. Returns the same view and status as terminal_send. Without match or quietMs, a foreground program that stops producing output settles the wait as quiet after 800 ms; with match it keeps waiting until the pattern or the timeout. A session the person has sealed fails with SEALED.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -148,7 +148,7 @@ export function createTerminalTools(registry, options = {}) {
                 const session = registry.require(requiredString(input, 'sessionId'));
                 session.markPeek();
                 const result = await session.wait(waitSpec(input));
-                const meta = `[wait: ${result.outcome}] [phase: ${result.phase}] [elapsed: ${result.elapsedMs}ms]\n${result.status}`;
+                const meta = `[wait: ${result.outcome}] [phase: ${result.phase}] [elapsed: ${result.elapsedMs}ms]\n${result.status}${waitHint(session, result)}`;
                 return render(forceView(session, result.view, input, 'auto'), meta, result.revision);
             },
         },
@@ -191,40 +191,14 @@ export function createTerminalTools(registry, options = {}) {
         },
         {
             name: 'terminal_key',
-            description: 'Press one named key, as a person would. Use it for navigation, interrupting a command, or leaving a full-screen program.',
+            description: 'Press one named key or type one printable character, as a person would. Use it for navigation, answering a prompt, interrupting a command, or leaving a full-screen program such as a pager.',
             parameters: {
                 type: 'object',
                 properties: {
                     sessionId: { type: 'string', description: 'Session id.' },
                     key: {
                         type: 'string',
-                        description: 'Key to press.',
-                        enum: [
-                            'enter',
-                            'tab',
-                            'escape',
-                            'backspace',
-                            'delete',
-                            'up',
-                            'down',
-                            'left',
-                            'right',
-                            'home',
-                            'end',
-                            'page-up',
-                            'page-down',
-                            'ctrl-a',
-                            'ctrl-b',
-                            'ctrl-c',
-                            'ctrl-d',
-                            'ctrl-e',
-                            'ctrl-k',
-                            'ctrl-l',
-                            'ctrl-r',
-                            'ctrl-u',
-                            'ctrl-w',
-                            'ctrl-z',
-                        ],
+                        description: 'A key name such as enter, tab, escape, backspace, up, down, ctrl-c, or ctrl-z, or a single printable character such as q or y.',
                     },
                     repeat: { type: 'integer', description: 'Number of presses, from 1 to 50. Defaults to 1.', minimum: 1, maximum: 50 },
                 },
@@ -315,6 +289,24 @@ function waitSpec(input) {
     if (timeout !== undefined)
         spec.timeoutMs = timeout;
     return spec;
+}
+/**
+ * One line that tells the model what to do when a wait ends with the terminal
+ * still owned by a running program. Without it the model tends to resend the
+ * same command, or to wait again until the timeout, instead of pressing a key
+ * or watching with `terminal_wait`.
+ */
+function waitHint(session, result) {
+    const stopped = result.outcome === 'quiet' || result.outcome === 'timeout';
+    const holdsTerminal = result.phase === 'running' || result.phase === 'waiting_input';
+    if (!holdsTerminal || (result.phase === 'waiting_input' && !session.alt))
+        return '';
+    if (result.phase === 'running' && !stopped)
+        return '';
+    if (session.alt) {
+        return '\n[hint: a full-screen program owns this terminal; send a key with terminal_send (submit:false), for example "q" to quit a pager, or interrupt it with terminal_key "ctrl-c"]';
+    }
+    return '\n[hint: the command is still running without output; call terminal_wait to keep watching]';
 }
 function forceView(session, result, input, fallback) {
     const requested = viewMode(input, fallback);
