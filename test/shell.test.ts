@@ -1,16 +1,37 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { buildShellLaunch } from '../src/session/shell.js'
 import { TerminalSession } from '../src/session/session.js'
 
 const sessions: TerminalSession[] = []
+const tempHomes: string[] = []
 const zsh = ['/usr/bin/zsh', '/bin/zsh', '/usr/local/bin/zsh'].find((path) => existsSync(path))
 
 async function open(shell: string): Promise<TerminalSession> {
   const session = await TerminalSession.open({ id: `s-shell-${sessions.length}`, cols: 80, rows: 24, shell })
   sessions.push(session)
   return session
+}
+
+/**
+ * Open a zsh session with a writable HOME. The user's real rc is still loaded
+ * through the wrapper's ZDOTDIR, but its history file and oh-my-zsh cache move
+ * into the temporary HOME so the test does not write to the user's profile.
+ */
+async function openZsh(): Promise<{ session: TerminalSession; home: string }> {
+  const home = mkdtempSync(join(tmpdir(), 'ait-home-'))
+  tempHomes.push(home)
+  const session = await TerminalSession.open({
+    id: `s-shell-${sessions.length}`,
+    cols: 80,
+    rows: 24,
+    shell: zsh as string,
+    env: { HOME: home },
+  })
+  sessions.push(session)
+  return { session, home }
 }
 
 function markerKinds(session: TerminalSession): { stop: () => void; kinds: string[] } {
@@ -25,6 +46,7 @@ function markerKinds(session: TerminalSession): { stop: () => void; kinds: strin
 
 afterEach(async () => {
   await Promise.all(sessions.splice(0).map((session) => session.close()))
+  for (const home of tempHomes.splice(0)) rmSync(home, { recursive: true, force: true })
 })
 
 describe('shell integration', () => {
@@ -59,7 +81,7 @@ describe('shell integration', () => {
   })
 
   it.skipIf(zsh === undefined)('installs prompt markers in zsh and restores ZDOTDIR', async () => {
-    const session = await open(zsh as string)
+    const { session } = await openZsh()
     const markers = markerKinds(session)
     await session.write('echo "zdotdir=$ZDOTDIR"')
     const result = await session.wait({ timeoutMs: 8000 })
