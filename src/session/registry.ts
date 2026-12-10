@@ -30,6 +30,14 @@ export class TerminalRegistry {
   /** Open a session and publish it under a fresh id. */
   async open(options: OpenOptions = {}): Promise<TerminalSession> {
     if (this.sessions.size >= this.maxSessions) {
+      // A shell that exited can never be used again, but it still occupied a
+      // slot. Reclaim those before reporting the limit, so a closed terminal
+      // does not block the next one behind a manual close.
+      for (const session of this.list()) {
+        if (session.phase === 'exited') await this.close(session.id)
+      }
+    }
+    if (this.sessions.size >= this.maxSessions) {
       throw new SessionError(
         `session limit reached (${this.maxSessions}); close one before opening another`,
         'SPAWN_FAILED',
