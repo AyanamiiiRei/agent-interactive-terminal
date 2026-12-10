@@ -172,9 +172,19 @@
             "commit": "a5a0d79277225d85499d557bd1d6dd57190b467d"
           },
           "engines": {}
+        },
+        {
+          "version": "0.7.0",
+          "publishTimestamp": 1796891830,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/AyanamiiiRei/agent-interactive-terminal",
+            "commit": "5b283388533d60585f10d8ee44c3189dfe61d9d5"
+          },
+          "engines": {}
         }
       ],
-      "version": "0.6.9"
+      "version": "0.7.0"
     }
   ]
 }
