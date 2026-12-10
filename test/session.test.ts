@@ -122,6 +122,17 @@ describe('TerminalSession', () => {
     await session.wait({ settleOn: ['idle'], timeoutMs: 8000 })
   })
 
+  it('stops treating the old prompt as idle after a key press', async () => {
+    const session = await open()
+    await session.write('echo key-submitted', { submit: false })
+    expect(session.phase).toBe('idle')
+    await session.press('enter')
+    expect(session.phase).toBe('running')
+    const result = await session.wait({ timeoutMs: 5000 })
+    expect(result.view.text).toContain('key-submitted')
+    expect(result.outcome).toBe('settled')
+  })
+
   it('returns quietly when a running command produces no output', async () => {
     const session = await open()
     await session.write('sleep 5')

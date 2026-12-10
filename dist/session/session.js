@@ -493,13 +493,13 @@ export class TerminalSession {
                     this.pty.kill(signal);
                 }
             }
-            this.lastOutputAt = Date.now();
+            this.noteKeyInput();
             return;
         }
         const bytes = KEY_BYTES[key];
         if (bytes !== undefined) {
             this.pty.write(bytes.repeat(repeat));
-            this.lastOutputAt = Date.now();
+            this.noteKeyInput();
             return;
         }
         // Full-screen programs are driven by ordinary characters: a pager wants
@@ -507,10 +507,22 @@ export class TerminalSession {
         // them leaves the agent stuck in a program it cannot leave.
         if ([...key].length === 1 && !/[\x00-\x1f\x7f]/.test(key)) {
             this.pty.write(key.repeat(repeat));
-            this.lastOutputAt = Date.now();
+            this.noteKeyInput();
             return;
         }
         throw new Error(`unknown key: ${key}`);
+    }
+    /**
+     * A key can submit a line or redraw the screen, so the prompt that was
+     * visible before it is no longer evidence that the session is idle. Without
+     * this, a wait issued right after Enter would settle on the prompt from
+     * before the command had even started.
+     */
+    noteKeyInput() {
+        this.promptReady = false;
+        this.lastOutputAt = Date.now();
+        this.lastWriteAt = Date.now();
+        this.refreshPhase();
     }
     /** Wait for one of several conditions. The first satisfied one settles. */
     async wait(spec = {}, signal) {

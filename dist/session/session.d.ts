@@ -141,6 +141,13 @@ export declare class TerminalSession {
     private drainPending;
     /** Deliver one named key, or one printable character, as a person would. */
     press(key: string, repeat?: number): Promise<void>;
+    /**
+     * A key can submit a line or redraw the screen, so the prompt that was
+     * visible before it is no longer evidence that the session is idle. Without
+     * this, a wait issued right after Enter would settle on the prompt from
+     * before the command had even started.
+     */
+    private noteKeyInput;
     /** Wait for one of several conditions. The first satisfied one settles. */
     wait(spec?: WaitSpec, signal?: AbortSignal): Promise<WaitResult>;
     /** Read the current screen without writing anything. */
