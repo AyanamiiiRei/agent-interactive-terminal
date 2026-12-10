@@ -10,7 +10,7 @@ import { TerminalPanel } from '../../client/terminal.src.js'
 import { createMcpTransport } from '../adapters/codex/transport.js'
 import { App } from './vendor/ext-apps.js'
 
-const app = new App({ name: 'agent-interactive-terminal', version: '0.6.9' })
+const app = new App({ name: 'agent-interactive-terminal', version: '0.7.0' })
 const rootElement = document.getElementById('app')
 if (rootElement === null) throw new Error('missing #app')
 rootElement.textContent = ''

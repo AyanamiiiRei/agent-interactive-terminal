@@ -1,6 +1,6 @@
 {
   "name": "agent-interactive-terminal",
-  "version": "0.6.9-kimi.1",
+  "version": "0.7.0-kimi.1",
   "description": "A real PTY terminal that Kimi Code and the user share, with stable screen snapshots, named keys, a takeover lease, and password prompts that stay with the person.",
   "skills": "./skills/",
   "sessionStart": {
