@@ -155,8 +155,10 @@ export function createMcpTransport(call) {
         sessions: sessions.map((session) => ({
           id: String(session.id),
           name: String(session.name ?? `终端 ${session.id}`),
-          agentAt: typeof session.revision === 'number' ? session.revision : 0,
+          agentAt: typeof session.agentAt === 'number' ? session.agentAt : 0,
           holder: session.holder === 'human' ? 'human' : 'agent',
+          suspended: session.suspended === true,
+          access: session.access === 'observe' || session.access === 'sealed' ? session.access : 'collaborate',
         })),
       }
     },

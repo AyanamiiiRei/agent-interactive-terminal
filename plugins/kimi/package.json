@@ -1,6 +1,6 @@
 {
   "name": "agent-interactive-terminal-kimi-plugin",
-  "version": "0.7.0-kimi.1",
+  "version": "0.7.5-kimi.1",
   "private": true,
   "description": "Self-contained Kimi Code plugin packaging for agent-interactive-terminal.",
   "type": "module",

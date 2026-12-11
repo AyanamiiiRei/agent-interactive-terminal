@@ -81,4 +81,26 @@ describe('standalone panel', () => {
     }).then((response) => response.json())) as { closed: boolean }
     expect(closed.closed).toBe(true)
   }, 20_000)
+
+  it('reports a suspended credential prompt in /api/state', async () => {
+    const created = (await fetch(`${base()}/api/open?token=vitest-panel`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cols: 80, rows: 24 }),
+    }).then((response) => response.json())) as { id: string }
+
+    registry.get(created.id)?.requireHuman()
+
+    const state = (await fetch(`${base()}/api/state?token=vitest-panel`).then((response) => response.json())) as {
+      sessions: { id: string; suspended: boolean }[]
+    }
+    const listed = state.sessions.find((entry) => entry.id === created.id)
+    expect(listed?.suspended).toBe(true)
+
+    await fetch(`${base()}/api/close?token=vitest-panel`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: created.id }),
+    })
+  })
 })

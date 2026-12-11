@@ -10,7 +10,7 @@ import { TerminalPanel } from '../../client/terminal.src.js'
 import { createMcpTransport } from '../adapters/codex/transport.js'
 import { App } from './vendor/ext-apps.js'
 
-const app = new App({ name: 'agent-interactive-terminal', version: '0.7.0' })
+const app = new App({ name: 'agent-interactive-terminal', version: '0.7.5' })
 const rootElement = document.getElementById('app')
 if (rootElement === null) throw new Error('missing #app')
 rootElement.textContent = ''
@@ -87,6 +87,7 @@ async function call(name, args = {}) {
       rows: 30,
       pending: 0,
       pendingCommands: [],
+      agentAt: 1,
       revision: 1,
     }
     if (name === 'terminal_ui_list') return { sessions: [status] }

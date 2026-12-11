@@ -18,6 +18,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import xtermCss from '@xterm/xterm/css/xterm.css'
 import * as React from 'react'
+import { chooseTerminal } from './terminal-state.js'
 
 /** Theme palette: background, foreground, cursor and the 16 ANSI colors. */
 const THEMES = {
@@ -2286,9 +2287,9 @@ export function TerminalPreferences() {
  * Tabs size to their label, the add button follows the last tab, and a
  * middle click on a tab closes that session. A tab entering or leaving runs a
  * short fade/scale transition so the strip does not jump.
- * When the agent writes to a session the panel switches to it, unless the
- * person currently holds that session's lease; then the switch waits for the
- * lease to return to the agent.
+ * Credential prompts and new agent sessions take priority. Ordinary agent
+ * writes switch sessions unless the person holds the active lease; then the
+ * switch waits for the lease to return to the agent.
  */
 export function TerminalPanel(props) {
   const { sessionId, api, attachPath, labels, socketFactory, attachSessionFor } = props
@@ -2315,8 +2316,7 @@ export function TerminalPanel(props) {
   const creating = React.useRef(false)
   const polling = React.useRef(false)
   const booted = React.useRef(false)
-  const primed = React.useRef(false)
-  const seenAgentAt = React.useRef(new Map())
+  const selectorRef = React.useRef({ primed: false, seen: new Map(), selected: null })
   const autoFocus = React.useRef(true)
   const scrollRef = React.useRef(null)
   const tabRefs = React.useRef(new Map())
@@ -2443,55 +2443,18 @@ export function TerminalPanel(props) {
               name: session.name || session.id,
               agentAt: typeof session.agentAt === 'number' ? session.agentAt : 0,
               holder: session.holder === 'human' ? 'human' : 'agent',
+              suspended: session.suspended === true,
+              access: session.access === 'observe' || session.access === 'sealed' ? session.access : 'collaborate',
+              phase: session.phase || 'idle',
             }))
           setSessions(items)
-          const active = items.find((session) => session.id === selectedRef.current)
-          let nextSelected = null
-          let selectionSet = false
-          const choose = (id) => {
-            nextSelected = id
-            selectionSet = true
+          const decision = chooseTerminal({ ...selectorRef.current, selected: selectedRef.current }, items, now)
+          selectorRef.current = decision.state
+          if (decision.selected !== selectedRef.current) {
+            if (decision.reason === 'suspended' || decision.reason === 'fallback') autoFocus.current = true
+            else if (decision.reason === 'fresh' || decision.reason === 'activity') autoFocus.current = false
+            setSelected(decision.selected)
           }
-          if (!primed.current) {
-            // The first poll is a baseline: no old activity may steal the
-            // view. If the agent is writing right now, open on that session.
-            primed.current = true
-            for (const item of items) seenAgentAt.current.set(item.id, item.agentAt)
-            if (selectedRef.current === null || active === undefined) {
-              const recent = items
-                .filter((item) => item.agentAt > 0 && now - item.agentAt < 5000)
-                .reduce((best, item) => (best === null || item.agentAt > best.agentAt ? item : best), null)
-              const next = recent !== null ? recent : items[items.length - 1]
-              if (next !== undefined) choose(next.id)
-            }
-          } else if (active === undefined || active.holder !== 'human') {
-            let pick = null
-            for (const item of items) {
-              const previous = seenAgentAt.current.get(item.id)
-              const advanced = previous === undefined ? item.agentAt > 0 : item.agentAt > previous
-              if (advanced && (pick === null || item.agentAt > pick.agentAt)) pick = item
-            }
-            for (const item of items) seenAgentAt.current.set(item.id, item.agentAt)
-            if (pick !== null && pick.id !== selectedRef.current) {
-              autoFocus.current = false
-              choose(pick.id)
-            }
-          } else {
-            // The person holds the active lease. Leave the new agentAt values
-            // unacknowledged so the next poll after handback still switches.
-          }
-          for (const id of [...seenAgentAt.current.keys()]) {
-            if (!items.some((item) => item.id === id)) seenAgentAt.current.delete(id)
-          }
-          if (
-            !selectionSet &&
-            selectedRef.current !== null &&
-            !items.some((item) => item.id === selectedRef.current)
-          ) {
-            const next = items[items.length - 1]
-            choose(next === undefined ? null : next.id)
-          }
-          if (selectionSet) setSelected(nextSelected)
           setError(null)
           if (!booted.current) {
             booted.current = true

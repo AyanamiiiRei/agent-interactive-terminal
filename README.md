@@ -10,13 +10,12 @@
   <a href="https://github.com/AyanamiiiRei/agent-interactive-terminal/actions/workflows/ci.yml"><img src="https://github.com/AyanamiiiRei/agent-interactive-terminal/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-yellow.svg" alt="License: MIT"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/node-%3E%3D20-brightgreen" alt="Node"></a>
-  <img src="https://img.shields.io/badge/tests-77%20passing-brightgreen" alt="Tests">
   <a href="https://github.com/AyanamiiiRei/agent-interactive-terminal/stargazers"><img src="https://img.shields.io/github/stars/AyanamiiiRei/agent-interactive-terminal?style=social" alt="Stars"></a>
 </p>
 
 [**▶ Live demo**](https://ayanamiiirei.github.io/agent-interactive-terminal/) · a recorded replay of the shared panel, with the password handoff and the read-only/sealed gates you can click through.
 
-> One shared terminal core with two host adapters: a DeepSeek Harness bundle and a Codex/ChatGPT MCP App. Eight `terminal_*` tools, a live shared xterm panel, and password handoff that never enters the model context. Seventy-seven tests pass on Linux with Node 20/22; the full design is in [docs/design.zh.md](docs/design.zh.md).
+> One shared terminal core with two host adapters: a DeepSeek Harness bundle and a Codex/ChatGPT MCP App. Eight `terminal_*` tools, a live shared xterm panel, and password handoff that never enters the model context. CI runs the test suite on Linux with Node 20/22 and is the source of truth for its status; the full design is in [docs/design.zh.md](docs/design.zh.md).
 
 ## Why
 
@@ -57,6 +56,7 @@ npm run attach                 # browser attach demo, open the printed address
 
 The terminal icon lives in the session header. Opening it shows an xterm panel on the right; session tabs are numbered in their current order and close on middle click. While the agent is active, the top bar and the area below the terminal carry an RGB running light.
 
+- **Panel reminders**: a new terminal opens the terminal page in the right sidebar and focuses it. A password prompt, whether it appears later or is already waiting on the first poll, expands and focuses the panel and selects that terminal. An ordinary agent write only expands a collapsed column and never pulls the sidebar away from the tab you are reading, at most once per terminal every 60 seconds. The first poll after a refresh does not pop the panel for terminals that already existed.
 - **Keyboard ownership**: typing takes the lease; a few idle seconds hand it back. Agent writes queue during that window, with the queued command and a cancel button in the top bar, then drain in order after handback.
 - **Access levels**: `collaborate`, `observe` (read-only), and `sealed` (no read or write; the list keeps only a redacted record). Read-only and sealed refuse queueing and return distinct errors.
 - **Tool policy**: interactive first by default; one-shot first and terminal only are the alternatives. Terminal only hides bash from the agent. A separate switch steers REPL work into python and similar interactive sessions.

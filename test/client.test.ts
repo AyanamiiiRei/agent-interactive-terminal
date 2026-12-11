@@ -22,6 +22,7 @@ interface Harness {
   slots: SlotRegistration[]
   tabs: Record<string, unknown>[]
   opened: { kind: string; options?: Record<string, unknown> }[]
+  toggled: number[]
   focused: string[]
   closed: string[]
   closeHandlers: CloseHandler[]
@@ -105,6 +106,7 @@ function loadClient(): Harness {
   const slots: SlotRegistration[] = []
   const tabs: Record<string, unknown>[] = []
   const opened: { kind: string; options?: Record<string, unknown> }[] = []
+  const toggled: number[] = []
   const focused: string[] = []
   const closed: string[] = []
   const closeHandlers: CloseHandler[] = []
@@ -138,6 +140,10 @@ function loadClient(): Harness {
       openTab(kind: string, options?: Record<string, unknown>): void {
         opened.push({ kind, ...(options === undefined ? {} : { options }) })
       },
+      toggleExpanded(): void {
+        toggled.push(1)
+        expanded = !expanded
+      },
       focus(tabId: string): void {
         focused.push(tabId)
       },
@@ -158,6 +164,7 @@ function loadClient(): Harness {
     slots,
     tabs,
     opened,
+    toggled,
     focused,
     closed,
     closeHandlers,
@@ -292,7 +299,7 @@ describe('browser half', () => {
     run.stop()
   })
 
-  it('opens the hidden sidebar when the agent writes into a terminal', async () => {
+  it('expands a collapsed sidebar when the agent writes into a terminal', async () => {
     const client = loadClient()
     client.apply()
     client.setExpanded(false)
@@ -301,11 +308,14 @@ describe('browser half', () => {
     )
     const run = await startHeader(client)
     expect(client.opened).toHaveLength(0)
+    expect(client.toggled).toHaveLength(0)
     client.fetch.mockImplementation(async () =>
       stateResponse([{ id: '1', agentAt: 120, suspended: false }]),
     )
     await run.tick()
-    expect(client.opened).toEqual([{ kind: 'agent-terminal' }])
+    expect(client.opened).toHaveLength(0)
+    expect(client.toggled).toHaveLength(1)
+    expect(client.isExpanded()).toBe(true)
     run.stop()
   })
 
@@ -322,6 +332,44 @@ describe('browser half', () => {
     )
     await run.tick()
     expect(client.opened).toHaveLength(0)
+    expect(client.toggled).toHaveLength(0)
+    run.stop()
+  })
+
+  it('does not re-expand for another ordinary write within the reminder cooldown', async () => {
+    const client = loadClient()
+    client.apply()
+    client.setExpanded(false)
+    client.fetch.mockImplementation(async () =>
+      stateResponse([{ id: '1', agentAt: 0, suspended: false }]),
+    )
+    const run = await startHeader(client)
+    client.fetch.mockImplementation(async () =>
+      stateResponse([{ id: '1', agentAt: 100, suspended: false }]),
+    )
+    await run.tick()
+    expect(client.toggled).toHaveLength(1)
+    // The person collapses the column again; a second write inside the 60s
+    // cooldown must not yank it back open.
+    client.setExpanded(false)
+    client.fetch.mockImplementation(async () =>
+      stateResponse([{ id: '1', agentAt: 200, suspended: false }]),
+    )
+    await run.tick()
+    expect(client.toggled).toHaveLength(1)
+    expect(client.isExpanded()).toBe(false)
+    run.stop()
+  })
+
+  it('focuses the terminal for a prompt already waiting on the first snapshot', async () => {
+    const client = loadClient()
+    client.apply()
+    client.setExpanded(false)
+    client.fetch.mockImplementation(async () =>
+      stateResponse([{ id: '1', agentAt: 0, suspended: true }]),
+    )
+    const run = await startHeader(client)
+    expect(client.opened).toEqual([{ kind: 'agent-terminal' }])
     run.stop()
   })
 

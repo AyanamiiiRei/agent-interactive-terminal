@@ -43,7 +43,7 @@ interface ToolCallParams {
 }
 
 const SERVER_NAME = 'agent-interactive-terminal'
-const SERVER_VERSION = '0.7.0'
+const SERVER_VERSION = '0.7.5'
 const DEFAULT_PROTOCOL = '2025-06-18'
 
 function writeStderr(message: string): void {

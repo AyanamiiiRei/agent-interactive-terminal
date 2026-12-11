@@ -16,7 +16,7 @@ import { TerminalRegistry } from '../session/registry.js';
 import { createTerminalTools } from '../tools/index.js';
 import { createUiTools, disposeUiTaps, UI_MIME, UI_URI } from './ui.js';
 const SERVER_NAME = 'agent-interactive-terminal';
-const SERVER_VERSION = '0.7.0';
+const SERVER_VERSION = '0.7.5';
 const DEFAULT_PROTOCOL = '2025-06-18';
 function writeStderr(message) {
     process.stderr.write(`[ait-mcp] ${message}\n`);

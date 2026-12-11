@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -7,6 +7,7 @@ import { TerminalSession } from '../src/session/session.js'
 
 const sessions: TerminalSession[] = []
 const tempHomes: string[] = []
+const tempZdotdirs: string[] = []
 const zsh = ['/usr/bin/zsh', '/bin/zsh', '/usr/local/bin/zsh'].find((path) => existsSync(path))
 
 async function open(shell: string): Promise<TerminalSession> {
@@ -16,22 +17,37 @@ async function open(shell: string): Promise<TerminalSession> {
 }
 
 /**
- * Open a zsh session with a writable HOME. The user's real rc is still loaded
- * through the wrapper's ZDOTDIR, but its history file and oh-my-zsh cache move
- * into the temporary HOME so the test does not write to the user's profile.
+ * Open a zsh session whose user configuration is a controlled fixture instead
+ * of the developer's real startup files. buildShellLaunch resolves the user's
+ * ZDOTDIR from process.env (the init env is only passed to the PTY), so point
+ * ZDOTDIR at the fixture for the duration of the open; the wrapper then loads
+ * the fixture rc and restores ZDOTDIR to that directory. HOME is isolated too,
+ * so zsh never touches the developer's profile even if the rc writes history
+ * or completion caches.
  */
-async function openZsh(): Promise<{ session: TerminalSession; home: string }> {
+async function openZsh(rc = ''): Promise<{ session: TerminalSession; home: string; zdotdir: string }> {
   const home = mkdtempSync(join(tmpdir(), 'ait-home-'))
   tempHomes.push(home)
-  const session = await TerminalSession.open({
-    id: `s-shell-${sessions.length}`,
-    cols: 80,
-    rows: 24,
-    shell: zsh as string,
-    env: { HOME: home },
-  })
-  sessions.push(session)
-  return { session, home }
+  const zdotdir = mkdtempSync(join(tmpdir(), 'ait-zdotdir-'))
+  tempZdotdirs.push(zdotdir)
+  writeFileSync(join(zdotdir, '.zshenv'), 'export AIT_FIXTURE_ZSENV=1\n', { mode: 0o600 })
+  writeFileSync(join(zdotdir, '.zshrc'), `export AIT_FIXTURE_ZSH_RC=1\n${rc}`, { mode: 0o600 })
+  const previous = process.env['ZDOTDIR']
+  process.env['ZDOTDIR'] = zdotdir
+  try {
+    const session = await TerminalSession.open({
+      id: `s-shell-${sessions.length}`,
+      cols: 80,
+      rows: 24,
+      shell: zsh as string,
+      env: { HOME: home },
+    })
+    sessions.push(session)
+    return { session, home, zdotdir }
+  } finally {
+    if (previous === undefined) delete process.env['ZDOTDIR']
+    else process.env['ZDOTDIR'] = previous
+  }
 }
 
 function markerKinds(session: TerminalSession): { stop: () => void; kinds: string[] } {
@@ -47,6 +63,7 @@ function markerKinds(session: TerminalSession): { stop: () => void; kinds: strin
 afterEach(async () => {
   await Promise.all(sessions.splice(0).map((session) => session.close()))
   for (const home of tempHomes.splice(0)) rmSync(home, { recursive: true, force: true })
+  for (const zdotdir of tempZdotdirs.splice(0)) rmSync(zdotdir, { recursive: true, force: true })
 })
 
 describe('shell integration', () => {
@@ -81,17 +98,25 @@ describe('shell integration', () => {
   })
 
   it.skipIf(zsh === undefined)('installs prompt markers in zsh and restores ZDOTDIR', async () => {
-    const { session } = await openZsh()
+    const { session, zdotdir } = await openZsh()
     const markers = markerKinds(session)
-    await session.write('echo "zdotdir=$ZDOTDIR"')
+    await session.write('echo "zdotdir=$ZDOTDIR zshenv=$AIT_FIXTURE_ZSENV zshrc=$AIT_FIXTURE_ZSH_RC"')
     const result = await session.wait({ timeoutMs: 8000 })
     expect(result.outcome).toBe('settled')
-    expect(result.view.text).toContain(`zdotdir=${process.env['HOME']}`)
+    expect(result.view.text).toContain(`zdotdir=${zdotdir} zshenv=1 zshrc=1`)
     expect(markers.kinds).toContain('A')
     expect(markers.kinds).toContain('B')
     expect(markers.kinds).toContain('D')
     markers.stop()
   })
+
+  it.skipIf(zsh === undefined)('does not settle on the initial prompt after a slow zsh startup', async () => {
+    const { session } = await openZsh('integer i=0\nwhile (( i < 20000000 )); do (( i++ )); done\n')
+    await session.write('echo "slow-startup-$((40+2))"')
+    const result = await session.wait({ timeoutMs: 15_000 })
+    expect(result.outcome).toBe('settled')
+    expect(result.view.text).toContain('slow-startup-42')
+  }, 20_000)
 
   it.skipIf(zsh === undefined)('reports idle promptly on a zsh prompt', async () => {
     const started = Date.now()

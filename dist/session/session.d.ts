@@ -45,6 +45,7 @@ export declare class TerminalSession {
     private sawPrompt;
     private sawOutput;
     private awaitingCommand;
+    private commandNeedsCompletionMarker;
     private childSeen;
     private bracketedPaste;
     private secretMuted;

@@ -36,12 +36,14 @@ session service from M2 or a wake channel from the harness.
 The goal is the shared session: the human and the agent operate the same PTY,
 and control changes hands deliberately.
 
-- [ ] One global session registry instead of two isolated ones.
+- [x] One registry per agent, shared by the `terminal_*` tools and the browser
+      panel, instead of two isolated registries. The panel reaches the live
+      registry through the loopback bridge.
 - [x] Browser attach to an agent-owned session, read-only until an explicit
-      takeover. The standalone demo in `examples/browser` shows the protocol;
-      wiring it into a harness transport is still open.
-- [x] Single-writer lease with takeover and handback. The per-write audit
-      record is still open.
+      takeover. The bridge wires it into the DSH sidebar transport; the
+      standalone demo in `examples/browser` still shows the raw protocol.
+- [x] Single-writer lease with takeover and handback, and a per-write audit
+      record carrying the writer, byte count, preview, and secret redaction.
 - [x] Password detection that suspends the agent, hands control to the human,
       and settles the pending wait with a human-required outcome.
 - [x] Secret injection at spawn time from a credential store, so the value never
@@ -49,16 +51,17 @@ and control changes hands deliberately.
 - [ ] Redaction spans for sensitive writes in the agent projection.
 - [x] Shell fidelity: follow the user's login shell and load its startup files,
       with prompt markers installed after them rather than overwritten by them.
-      Bash uses a wrapper rcfile; other shells fall back to foreground-process
-      inspection, and a native zsh `precmd` hook is the next refinement.
+      Bash uses a wrapper rcfile, zsh a wrapper rcfile plus a native `precmd`
+      hook, and other shells fall back to foreground-process inspection.
 - [ ] Risk classification on submitted command lines, with high-risk operations
       routed to the human.
 
 ## M3: Fidelity and context
 
 - [x] zsh integration, including ghost-text detection by cell attributes. Bash
-      and zsh install markers through wrapper rcfiles; fish and other shells
-      still fall back to foreground inspection.
+      and zsh install markers through wrapper rcfiles, and zsh adds a native
+      `precmd` hook. Fish and other shells still fall back to foreground
+      inspection.
 - [x] Per-turn session capsule: two or three lines describing open sessions,
       injected only when state changes.
 - [ ] TUI fallback: cursor position and row diffs, with explicit guidance toward

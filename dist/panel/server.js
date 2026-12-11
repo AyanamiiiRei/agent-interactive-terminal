@@ -96,6 +96,7 @@ function summaryOf(session) {
         rows: size.rows,
         agentAt: session.agentAt,
         holder: session.lease.holder,
+        suspended: session.lease.suspended,
         access: session.agentAccess,
     };
 }

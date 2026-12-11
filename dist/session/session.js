@@ -74,6 +74,7 @@ export class TerminalSession {
     sawPrompt = false;
     sawOutput = false;
     awaitingCommand = false;
+    commandNeedsCompletionMarker = false;
     childSeen = false;
     bracketedPaste = false;
     secretMuted = false;
@@ -410,6 +411,8 @@ export class TerminalSession {
         if (submit) {
             payload += '\r';
             this.awaitingCommand = true;
+            if (this.launch.markers && !this.sawPrompt)
+                this.commandNeedsCompletionMarker = true;
             this.promptReady = false;
             // A new command starts here; the previous status must not be reported
             // as this command's exit code.
@@ -776,10 +779,10 @@ export class TerminalSession {
         const changed = (next?.pgid ?? -1) !== (this.fg?.pgid ?? -1) ||
             (next?.inputWaiting ?? false) !== (this.fg?.inputWaiting ?? false);
         this.fg = next;
-        // Shells without prompt integration (zsh, fish) still need a readiness
-        // signal. The foreground group plus a short quiet window is enough: a
-        // forked child keeps the group away from the shell, and shell builtins
-        // finish far inside the window.
+        // Shells without prompt integration still need a readiness signal. The
+        // foreground group plus a short quiet window is enough: a forked child
+        // keeps the group away from the shell, and shell builtins finish far
+        // inside the window.
         const shellForeground = !next || next.pgid === this.pty.pid;
         const quietFor = Date.now() - this.lastOutputAt;
         if (!shellForeground) {
@@ -789,7 +792,7 @@ export class TerminalSession {
             this.awaitingCommand = false;
         }
         else if (this.awaitingCommand) {
-            if ((this.childSeen && quietFor >= 80) || quietFor >= 250) {
+            if (!this.commandNeedsCompletionMarker && ((this.childSeen && quietFor >= 80) || quietFor >= 250)) {
                 this.childSeen = false;
                 this.markPromptReady();
             }
@@ -801,6 +804,15 @@ export class TerminalSession {
             this.refreshPhase();
     }
     markPromptReady() {
+        if (this.commandNeedsCompletionMarker && !this.sawPrompt) {
+            // A command written while startup was still slow can be followed by the
+            // initial prompt. That prompt is not the command's completion marker.
+            this.sawPrompt = true;
+            this.promptReady = false;
+            this.refreshPhase();
+            return;
+        }
+        this.commandNeedsCompletionMarker = false;
         this.promptReady = true;
         this.sawPrompt = true;
         this.awaitingCommand = false;

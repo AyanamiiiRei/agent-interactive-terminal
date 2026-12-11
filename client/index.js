@@ -742,17 +742,17 @@ window.__ModuleLoader__.load({
               // The terminal page is only mounted while its sidebar tab is
               // visible, so a hidden sidebar cannot notice that the agent
               // started a terminal or that a prompt needs the person. Poll the
-              // same bridge the page uses, and open the official sidebar page
-              // when something new happens. DSH 0.2.2 has no core notification
-              // service, so opening the page (which expands the column and
-              // makes an already visible pane glow) is the attention signal.
+              // same bridge the page uses. New terminals and credential prompts
+              // open the official page; ordinary writes only expand the column.
+              // DSH 0.2.2 has no core notification service, so these layout
+              // actions are the attention signal.
               React.useEffect(function () {
                 if (!sessionId) return undefined
                 var api = apiFor(sessionId)
                 var known = null
                 var lastAgentAt = {}
                 var lastSuspended = {}
-                var lastOpenAt = 0
+                var lastRemindAt = {}
                 var stopped = false
                 var inFlight = false
 
@@ -764,15 +764,22 @@ window.__ModuleLoader__.load({
                   }
                 }
 
-                function openFor(attention) {
-                  var now = Date.now()
-                  if (stopped || now - lastOpenAt < 3000) return
-                  // Ordinary agent activity only reveals a hidden column; a
-                  // credential prompt also focuses the terminal when the
-                  // sidebar is already open on another tab.
-                  if (!attention && expanded()) return
-                  lastOpenAt = now
+                function focusPanel() {
+                  // New terminal or credential prompt: expand and focus the
+                  // terminal page, bypassing the ordinary reminder cooldown.
                   openTerminal()
+                }
+
+                function revealColumn() {
+                  // Ordinary agent activity: only expand a collapsed column,
+                  // never steal the tab already open in the sidebar.
+                  try {
+                    if (sidebar && typeof sidebar.toggleExpanded === 'function' && !expanded()) {
+                      sidebar.toggleExpanded()
+                    }
+                  } catch (_) {
+                    // The pane is not mounted for this session yet.
+                  }
                 }
 
                 async function tick() {
@@ -782,37 +789,73 @@ window.__ModuleLoader__.load({
                     var payload = await api.state()
                     if (stopped) return
                     var sessions = payload && Array.isArray(payload.sessions) ? payload.sessions : []
+                    var now = Date.now()
                     if (known === null) {
                       // Seed from the first snapshot: a page refresh must not
                       // pop the sidebar open for terminals that already exist.
+                      // A credential prompt that is already waiting still needs
+                      // the person, so it focuses.
                       known = {}
+                      var hasSuspended = false
                       for (var i = 0; i < sessions.length; i += 1) {
-                        known[sessions[i].id] = true
-                        lastAgentAt[sessions[i].id] = sessions[i].agentAt || 0
-                        lastSuspended[sessions[i].id] = sessions[i].suspended === true
+                        var seed = sessions[i]
+                        known[seed.id] = true
+                        lastAgentAt[seed.id] = seed.agentAt || 0
+                        lastSuspended[seed.id] = seed.suspended === true
+                        if (seed.suspended === true) hasSuspended = true
                       }
+                      if (hasSuspended) focusPanel()
                       return
                     }
-                    var activity = false
-                    var attention = false
+                    var focus = false
+                    var reveal = false
                     for (var j = 0; j < sessions.length; j += 1) {
                       var item = sessions[j]
-                      if (!known[item.id]) {
-                        known[item.id] = true
-                        activity = true
+                      var id = item.id
+                      if (!known[id]) {
+                        // A terminal that appeared after the baseline: focus.
+                        known[id] = true
+                        lastAgentAt[id] = item.agentAt || 0
+                        lastSuspended[id] = item.suspended === true
+                        focus = true
+                        continue
                       }
-                      var previousAt = lastAgentAt[item.id] || 0
-                      if ((item.agentAt || 0) > previousAt) activity = true
-                      lastAgentAt[item.id] = item.agentAt || 0
-                      var wasSuspended = lastSuspended[item.id] === true
-                      if (item.suspended === true && !wasSuspended) attention = true
-                      lastSuspended[item.id] = item.suspended === true
+                      var wasSuspended = lastSuspended[id] === true
+                      if (item.suspended === true && !wasSuspended) {
+                        // A credential prompt appeared: focus, bypassing the
+                        // ordinary reminder cooldown.
+                        focus = true
+                      }
+                      lastSuspended[id] = item.suspended === true
+                      var previousAt = lastAgentAt[id] || 0
+                      if ((item.agentAt || 0) > previousAt) {
+                        // Ordinary agent write: a gentle reveal under a
+                        // per-terminal cooldown.
+                        var remindedAt = lastRemindAt[id] || 0
+                        if (now - remindedAt >= 60000) {
+                          lastRemindAt[id] = now
+                          reveal = true
+                        }
+                      }
+                      lastAgentAt[id] = item.agentAt || 0
                     }
-                    if (attention) openFor(true)
-                    else if (activity) openFor(false)
+                    // Drop records for terminals that have gone away.
+                    var goneIds = Object.keys(known)
+                    for (var g = 0; g < goneIds.length; g += 1) {
+                      var gone = goneIds[g]
+                      if (!sessions.some(function (session) { return session.id === gone })) {
+                        delete known[gone]
+                        delete lastAgentAt[gone]
+                        delete lastSuspended[gone]
+                        delete lastRemindAt[gone]
+                      }
+                    }
+                    if (focus) focusPanel()
+                    else if (reveal) revealColumn()
                   } catch (_) {
                     // The bridge is not available for this session yet; the
-                    // page itself retries when the person opens it.
+                    // page itself retries when the person opens it. A failed
+                    // poll never resets the tracked baseline.
                   } finally {
                     inFlight = false
                   }

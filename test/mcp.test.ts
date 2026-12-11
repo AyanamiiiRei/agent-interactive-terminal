@@ -86,6 +86,13 @@ describe('MCP server', () => {
     expect(sentText).toContain('mcp-vitest')
     expect(result(sent)['isError']).not.toBe(true)
 
+    const listed = await request('tools/call', { name: 'terminal_ui_list', arguments: {} })
+    const listedSessions = (result(listed)['structuredContent'] as {
+      sessions: Array<{ id: string; agentAt: number; suspended: boolean; access: string }>
+    }).sessions
+    expect(listedSessions[0]).toMatchObject({ id: '1', suspended: false, access: 'collaborate' })
+    expect(listedSessions[0]?.agentAt).toBeGreaterThan(0)
+
     const snapshot = await request('tools/call', {
       name: 'terminal_snapshot',
       arguments: { sessionId: '1', view: 'screen' },

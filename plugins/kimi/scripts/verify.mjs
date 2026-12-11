@@ -51,7 +51,7 @@ for (const relative of ['dist/mcp/cli.js', 'dist/mcp/server.js', 'dist/panel/ser
 }
 
 const runtimeManifest = JSON.parse(await readFile(join(pluginRoot, 'runtime-manifest.json'), 'utf8'))
-assert.equal(runtimeManifest.sourcePackage.version, '0.7.0')
+assert.equal(runtimeManifest.sourcePackage.version, '0.7.5')
 for (const [name, version] of Object.entries(JSON.parse(await readFile(join(pluginRoot, 'package.json'), 'utf8')).dependencies)) {
   assert.equal(runtimeManifest.packages[name], version, `${name} is not pinned to the expected version`)
 }

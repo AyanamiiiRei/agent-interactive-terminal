@@ -114,6 +114,7 @@ function statusOf(session: TerminalSession): Record<string, unknown> {
     rows: size.rows,
     pending: session.pending.length,
     pendingCommands: session.pending.map((item) => ({ id: item.id, command: item.command })),
+    agentAt: session.agentAt,
     revision: session.revision,
     exited: session.phase === 'exited',
   }
